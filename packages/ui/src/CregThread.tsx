@@ -107,6 +107,76 @@ function MicIcon() {
   );
 }
 
+function CopyIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="9" y="9" width="13" height="13" rx="2" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <polyline points="20 6 9 17 4 12" />
+    </svg>
+  );
+}
+
+function ReloadIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+      <polyline points="21 3 21 9 15 9" />
+    </svg>
+  );
+}
+
+function SpeakerIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+      <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+      <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+    </svg>
+  );
+}
+
+function FlagIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
+      <line x1="4" y1="22" x2="4" y2="15" />
+    </svg>
+  );
+}
+
+function PencilIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+    </svg>
+  );
+}
+
+function CloseIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <line x1="18" y1="6" x2="6" y2="18" />
+      <line x1="6" y1="6" x2="18" y2="18" />
+    </svg>
+  );
+}
+
+const FEEDBACK_CATEGORIES = [
+  { id: "wrong_data", label: "Wrong data" },
+  { id: "tool_failed", label: "Tool failed" },
+  { id: "hallucinated", label: "Hallucinated" },
+  { id: "ux", label: "Style / UX" },
+  { id: "other", label: "Other" },
+] as const;
+
 export function useCregStore<TAction, TExtra>(store: CregStore<TAction, TExtra>) {
   return useSyncExternalStore(store.subscribe, store.getState, store.getState);
 }
@@ -140,6 +210,10 @@ export function CregThread<TAction, TExtra>({
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [feedbackOpenId, setFeedbackOpenId] = useState<string | null>(null);
+  const [feedbackCat, setFeedbackCat] = useState<string>("wrong_data");
+  const [feedbackNote, setFeedbackNote] = useState("");
+  const [feedbackSentIds, setFeedbackSentIds] = useState<Record<string, boolean>>({});
   const [dictationMode, setDictationMode] = useState<DictationMode>("idle");
   const [slashIndex, setSlashIndex] = useState(0);
 
@@ -572,13 +646,13 @@ export function CregThread<TAction, TExtra>({
                             <button
                               type="button"
                               className="creg-icon-btn"
-                              title="Edit & fork"
+                              title="Edit message"
                               onClick={() => {
                                 setEditingMsgId(msg.id);
                                 setEditingText(msg.content);
                               }}
                             >
-                              ✎
+                              <PencilIcon />
                             </button>
                           </div>
                         </>
@@ -657,61 +731,148 @@ export function CregThread<TAction, TExtra>({
                     )}
 
                     {!msgRunning && (
-                      <div className="creg-msg-foot">
-                        <button
-                          type="button"
-                          className="creg-icon-btn"
-                          title="Copy reply"
-                          onClick={async () => {
-                            try {
-                              await navigator.clipboard.writeText(msg.content);
-                              setCopiedId(msg.id);
-                              setTimeout(() => setCopiedId(null), 1500);
-                            } catch {
-                              // ignore
+                      <>
+                        <div className="creg-msg-foot">
+                          {msg.content && (
+                            <button
+                              type="button"
+                              className="creg-icon-btn"
+                              aria-label="Copy reply"
+                              title="Copy reply"
+                              onClick={async () => {
+                                try {
+                                  await navigator.clipboard.writeText(msg.content);
+                                  setCopiedId(msg.id);
+                                  setTimeout(() => setCopiedId(null), 1500);
+                                } catch {
+                                  // ignore
+                                }
+                              }}
+                            >
+                              {copiedId === msg.id ? <CheckIcon /> : <CopyIcon />}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="creg-icon-btn"
+                            aria-label="Regenerate reply"
+                            title="Regenerate"
+                            onClick={() => void store.regenerate(thread.id, msg.id)}
+                          >
+                            <ReloadIcon />
+                          </button>
+                          {msg.content && (
+                            <button
+                              type="button"
+                              className="creg-icon-btn"
+                              aria-label="Read aloud"
+                              title="Read aloud"
+                              onClick={() => readAloud(msg.content)}
+                            >
+                              <SpeakerIcon />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="creg-icon-btn"
+                            data-active={
+                              feedbackOpenId === msg.id || feedbackSentIds[msg.id] ? "1" : undefined
                             }
-                          }}
-                        >
-                          {copiedId === msg.id ? "✓" : "⧉"}
-                        </button>
-                        <button
-                          type="button"
-                          className="creg-icon-btn"
-                          title="Regenerate"
-                          onClick={() => void store.regenerate(thread.id, msg.id)}
-                        >
-                          ↻
-                        </button>
-                        <button
-                          type="button"
-                          className="creg-icon-btn"
-                          title="Read aloud"
-                          onClick={() => readAloud(msg.content)}
-                        >
-                          🔊
-                        </button>
-                        <button
-                          type="button"
-                          className="creg-icon-btn"
-                          title="Helpful"
-                          onClick={() => store.reportFeedback(thread.id, true)}
-                        >
-                          👍
-                        </button>
-                        <button
-                          type="button"
-                          className="creg-icon-btn"
-                          title="Report data issue"
-                          onClick={() => store.reportFeedback(thread.id, false)}
-                        >
-                          👎
-                        </button>
-                        {msg.cost && (msg.cost.promptTokens > 0 || msg.cost.completionTokens > 0) && (
-                          <span style={{ marginLeft: "auto" }}>
-                            {(msg.cost.promptTokens + msg.cost.completionTokens).toLocaleString()} tok
-                          </span>
+                            aria-label={
+                              feedbackSentIds[msg.id]
+                                ? "Feedback sent"
+                                : "Report an issue with this reply"
+                            }
+                            title={feedbackSentIds[msg.id] ? "Feedback sent" : "Report an issue"}
+                            onClick={() => {
+                              setFeedbackOpenId((cur) => (cur === msg.id ? null : msg.id));
+                              setFeedbackCat("wrong_data");
+                              setFeedbackNote("");
+                            }}
+                          >
+                            <FlagIcon />
+                          </button>
+                          {msg.cost && (msg.cost.promptTokens > 0 || msg.cost.completionTokens > 0) && (
+                            <span style={{ marginLeft: 6, opacity: 0.72 }}>
+                              {(msg.cost.promptTokens + msg.cost.completionTokens).toLocaleString()} tok
+                            </span>
+                          )}
+                          {msg.model && (
+                            <span className="creg-model-name">
+                              {state.models.find((m) => m.id === msg.model)?.name ?? msg.model}
+                            </span>
+                          )}
+                        </div>
+
+                        {feedbackOpenId === msg.id && (
+                          <div
+                            className="creg-feedback-box"
+                            role="region"
+                            aria-label="Report an issue with this reply"
+                          >
+                            <div className="creg-feedback-head">
+                              <span>Report an issue</span>
+                              <button
+                                type="button"
+                                className="creg-icon-btn"
+                                aria-label="Close feedback form"
+                                onClick={() => setFeedbackOpenId(null)}
+                              >
+                                <CloseIcon />
+                              </button>
+                            </div>
+                            <div className="creg-feedback-cats" role="radiogroup" aria-label="Issue category">
+                              {FEEDBACK_CATEGORIES.map((cat) => (
+                                <button
+                                  key={cat.id}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={feedbackCat === cat.id}
+                                  className="creg-feedback-chip"
+                                  data-selected={feedbackCat === cat.id ? "1" : "0"}
+                                  onClick={() => setFeedbackCat(cat.id)}
+                                >
+                                  {cat.label}
+                                </button>
+                              ))}
+                            </div>
+                            <textarea
+                              className="creg-feedback-input"
+                              rows={2}
+                              placeholder="What went wrong? (optional)"
+                              value={feedbackNote}
+                              onChange={(e) => setFeedbackNote(e.target.value)}
+                            />
+                            <p className="creg-feedback-privacy">
+                              Opt-in: logs the issue category and note to improve {brand}. No private keys or wallet secrets are ever sent.
+                            </p>
+                            <div className="creg-feedback-foot">
+                              <button
+                                type="button"
+                                className="creg-btn"
+                                onClick={() => setFeedbackOpenId(null)}
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                className="creg-btn creg-btn--primary"
+                                onClick={() => {
+                                  const note = feedbackNote.trim()
+                                    ? `[${feedbackCat}] ${feedbackNote.trim()}`
+                                    : `[${feedbackCat}]`;
+                                  store.reportFeedback(thread.id, false, note);
+                                  setFeedbackSentIds((prev) => ({ ...prev, [msg.id]: true }));
+                                  setFeedbackOpenId(null);
+                                  setFeedbackNote("");
+                                }}
+                              >
+                                Send report
+                              </button>
+                            </div>
+                          </div>
                         )}
-                      </div>
+                      </>
                     )}
                   </div>
                 );
