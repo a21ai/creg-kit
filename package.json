@@ -1,6 +1,6 @@
 {
   "name": "@a21/creg-kit",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "type": "module",
   "license": "MIT",
   "exports": {

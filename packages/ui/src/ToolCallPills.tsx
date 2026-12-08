@@ -57,13 +57,14 @@ function summarizeDetails(details: string[]): string {
 
 function buildTraceMarkdown(opts: {
   calls: ToolCallRecord[];
+  brand?: string;
   prompt?: string;
   model?: string;
   requestId?: string | null;
   error?: string;
 }): string {
   const lines: string[] = [];
-  lines.push("## Creg Trace");
+  lines.push(`## ${opts.brand || "Creg"} Trace`);
   if (opts.model) lines.push(`- **Model**: \`${opts.model}\``);
   if (opts.requestId) lines.push(`- **Request ID**: \`${opts.requestId}\``);
   if (opts.prompt) lines.push(`- **Prompt**: ${opts.prompt.slice(0, 300)}`);
@@ -92,6 +93,7 @@ function buildTraceMarkdown(opts: {
 
 export interface ToolCallPillsProps {
   calls: ToolCallRecord[];
+  brand?: string;
   prompt?: string;
   model?: string;
   requestId?: string | null;
@@ -100,6 +102,7 @@ export interface ToolCallPillsProps {
 
 export function ToolCallPills({
   calls,
+  brand = "Creg",
   prompt,
   model,
   requestId,
@@ -120,7 +123,7 @@ export function ToolCallPills({
     e.stopPropagation();
     try {
       await navigator.clipboard.writeText(
-        buildTraceMarkdown({ calls, prompt, model, requestId, error }),
+        buildTraceMarkdown({ calls, brand, prompt, model, requestId, error }),
       );
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);

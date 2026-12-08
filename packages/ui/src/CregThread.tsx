@@ -670,6 +670,7 @@ export function CregThread<TAction, TExtra>({
                     {msg.toolCalls && msg.toolCalls.length > 0 && (
                       <ToolCallPills
                         calls={msg.toolCalls}
+                        brand={brand}
                         prompt={prevUserPrompt}
                         model={msg.model}
                         requestId={msg.requestId}
@@ -694,7 +695,7 @@ export function CregThread<TAction, TExtra>({
                       />
                     ) : msgRunning ? (
                       <div className="creg-shimmer" style={{ fontSize: 13 }}>
-                        Creg is thinking…
+                        {brand} is thinking…
                       </div>
                     ) : null}
 
