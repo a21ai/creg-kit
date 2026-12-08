@@ -17,18 +17,25 @@ import {
   type DictationMode,
   type SlashCommandDef,
 } from "../../core/src/index";
+import { CregLogo } from "./CregLogo";
 import { CregMarkdown, type MarkdownLinkProps } from "./Markdown";
 import { ModelPickerPopover } from "./ModelPickerPopover";
 import { ReasoningBlock } from "./Reasoning";
 import { ThreadList } from "./ThreadList";
 import { ToolCallPills } from "./ToolCallPills";
 
+export interface StarterPromptItem {
+  label: string;
+  prompt: string;
+}
+
 export interface CregThreadProps<TAction, TExtra> {
   store: CregStore<TAction, TExtra>;
   brand?: string;
+  emptyTitle?: string;
   subtitle?: string;
   placeholder?: string;
-  starterPrompts?: string[];
+  starterPrompts?: Array<string | StarterPromptItem>;
   slashCommands?: SlashCommandDef[];
   header?: ReactNode;
   LinkComponent?: ComponentType<MarkdownLinkProps>;
@@ -52,6 +59,54 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
+function WaveformIcon() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2 10v3" />
+      <path d="M6 6v11" />
+      <path d="M10 3v18" />
+      <path d="M14 8v7" />
+      <path d="M18 5v13" />
+      <path d="M22 10v3" />
+    </svg>
+  );
+}
+
+function PaperclipIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+    </svg>
+  );
+}
+
+function ArrowUpIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 19V5" />
+      <path d="m5 12 7-7 7 7" />
+    </svg>
+  );
+}
+
+function StopIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+      <rect x="1.5" y="1.5" width="9" height="9" rx="1.75" />
+    </svg>
+  );
+}
+
+function MicIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="9" y="2" width="6" height="12" rx="3" />
+      <path d="M5 10a7 7 0 0 0 14 0" />
+      <line x1="12" y1="17" x2="12" y2="22" />
+    </svg>
+  );
+}
+
 export function useCregStore<TAction, TExtra>(store: CregStore<TAction, TExtra>) {
   return useSyncExternalStore(store.subscribe, store.getState, store.getState);
 }
@@ -59,8 +114,9 @@ export function useCregStore<TAction, TExtra>(store: CregStore<TAction, TExtra>)
 export function CregThread<TAction, TExtra>({
   store,
   brand = "Creg",
-  subtitle = "Bitter-Lesson Ordinals, UTXOs & Market Copilot",
-  placeholder = "Ask Creg about your wallet, UTXOs, collections, floor sweeps…",
+  emptyTitle,
+  subtitle = "Ask about your wallet, UTXOs, collections, Runes, or market listings.",
+  placeholder,
   starterPrompts = [],
   slashCommands = [],
   header,
@@ -76,6 +132,7 @@ export function CregThread<TAction, TExtra>({
     [state.threads, state.activeThreadId],
   );
   const isRunning = Boolean(thread && state.runningThreadIds[thread.id]);
+  const isEmpty = !thread || thread.messages.length === 0;
 
   const [draft, setDraft] = useState("");
   const [images, setImages] = useState<AttachedImage[]>([]);
@@ -130,7 +187,10 @@ export function CregThread<TAction, TExtra>({
       if (f.type.startsWith("image/")) {
         if (images.length >= MAX_IMAGES) continue;
         const dataUrl = await readFileAsDataUrl(f);
-        setImages((prev) => [...prev.slice(0, MAX_IMAGES - 1), { name: f.name, mimeType: f.type, dataUrl }]);
+        setImages((prev) => [
+          ...prev.slice(0, MAX_IMAGES - 1),
+          { name: f.name, mimeType: f.type, dataUrl },
+        ]);
       } else {
         if (files.length >= MAX_FILES) continue;
         const slice = f.slice(0, MAX_FILE_BYTES);
@@ -147,7 +207,6 @@ export function CregThread<TAction, TExtra>({
     const content = (overrideText ?? draft).trim();
     if (!content && images.length === 0 && files.length === 0) return;
 
-    // Check custom slash command handler
     if (content.startsWith("/")) {
       const [cmd, ...rest] = content.split(" ");
       const found = allSlashCommands.find((c) => c.command === cmd);
@@ -196,6 +255,204 @@ export function CregThread<TAction, TExtra>({
   const ctxLimit = currentModel?.contextLength ?? 128_000;
   const ctxUsed = thread?.lastPromptTokens ?? 0;
 
+  const normalizedStarters: StarterPromptItem[] = starterPrompts.map((s) =>
+    typeof s === "string" ? { label: s, prompt: s } : s,
+  );
+
+  const composerEl = (
+    <div className="creg-composer">
+      {matchingSlashes.length > 0 && (
+        <div className="creg-slash-menu" role="listbox">
+          {matchingSlashes.map((item, idx) => (
+            <button
+              key={item.command}
+              type="button"
+              className={`creg-slash-item${idx === slashIndex ? " is-selected" : ""}`}
+              onClick={() => {
+                if (item.insertText !== undefined) setDraft(item.insertText);
+                else void submitDraft(item.command);
+              }}
+            >
+              <strong>{item.label}</strong>
+              <span style={{ color: "var(--chat-text-dim)", fontSize: 11.5 }}>
+                {item.description}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="creg-composer-field">
+        {(images.length > 0 || files.length > 0) && (
+          <div className="creg-attachments">
+            {images.map((im, i) => (
+              <span key={`im-${i}`} className="creg-chip">
+                {im.name}
+                <button
+                  type="button"
+                  style={{ border: 0, background: "transparent", cursor: "pointer", color: "inherit" }}
+                  onClick={() => setImages((prev) => prev.filter((_, idx) => idx !== i))}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            {files.map((f, i) => (
+              <span key={`f-${i}`} className="creg-chip">
+                {f.name}
+                <button
+                  type="button"
+                  style={{ border: 0, background: "transparent", cursor: "pointer", color: "inherit" }}
+                  onClick={() => setFiles((prev) => prev.filter((_, idx) => idx !== i))}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
+        <textarea
+          value={draft}
+          placeholder={
+            dictationMode !== "idle"
+              ? "Listening…"
+              : placeholder ?? (isEmpty ? `Message ${brand}` : `Reply to ${brand}`)
+          }
+          rows={1}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setSlashIndex(0);
+          }}
+          onPaste={(e) => {
+            if (e.clipboardData.files?.length) {
+              e.preventDefault();
+              void attachFiles(e.clipboardData.files);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (matchingSlashes.length > 0) {
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setSlashIndex((i) => (i + 1) % matchingSlashes.length);
+                return;
+              }
+              if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setSlashIndex((i) => (i - 1 + matchingSlashes.length) % matchingSlashes.length);
+                return;
+              }
+              if (e.key === "Tab") {
+                e.preventDefault();
+                const sel = matchingSlashes[slashIndex];
+                if (sel) setDraft(sel.insertText ?? `${sel.command} `);
+                return;
+              }
+            }
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              void submitDraft();
+            }
+          }}
+        />
+
+        <div className="creg-composer-bar">
+          <div className="creg-composer-left">
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              style={{ display: "none" }}
+              onChange={(e) => {
+                if (e.target.files?.length) void attachFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+            <button
+              type="button"
+              className="creg-icon-btn"
+              title="Attach or drop files"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <PaperclipIcon />
+            </button>
+
+            {ctxUsed > 0 && (
+              <button
+                type="button"
+                className="creg-chip"
+                title="Context usage (click to compact)"
+                style={{ cursor: "pointer", color: "var(--chat-text-dim)" }}
+                onClick={() => thread && void store.compactThread(thread.id)}
+              >
+                {Math.round((ctxUsed / ctxLimit) * 100)}% ctx
+              </button>
+            )}
+          </div>
+
+          <div className="creg-composer-right">
+            <ModelPickerPopover
+              models={state.models}
+              selectedModel={state.selectedModel}
+              thinkingLevel={state.thinkingLevel}
+              nitro={state.nitro}
+              favorites={state.favorites}
+              planName={state.account?.plan.name}
+              onSelectModel={(id) => store.setModel(id)}
+              onSetThinkingLevel={(lvl) => store.setThinkingLevel(lvl)}
+              onSetNitro={(n) => store.setNitro(n)}
+              onToggleFavorite={(id) => store.toggleFavoriteModel(id)}
+            />
+
+            {dictationSupported && !draft && !isRunning && (
+              <button
+                type="button"
+                className="creg-icon-btn"
+                title={dictationMode === "dictate" ? "Stop dictation" : "Dictate"}
+                onClick={() => toggleDictation("dictate")}
+                style={dictationMode === "dictate" ? { color: "var(--chat-accent)" } : undefined}
+              >
+                <MicIcon />
+              </button>
+            )}
+
+            {isRunning ? (
+              <button
+                type="button"
+                className="creg-send-btn creg-send-btn--stop"
+                aria-label="Stop"
+                onClick={() => store.stop(thread?.id)}
+              >
+                <StopIcon />
+              </button>
+            ) : dictationSupported && !draft.trim() && images.length === 0 && files.length === 0 ? (
+              <button
+                type="button"
+                className="creg-send-btn"
+                aria-label={dictationMode === "talk" ? "Stop talking" : `Talk to ${brand}`}
+                onClick={() => toggleDictation("talk")}
+              >
+                <WaveformIcon />
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="creg-send-btn"
+                aria-label="Send message"
+                disabled={!draft.trim() && images.length === 0 && files.length === 0}
+                onClick={() => void submitDraft()}
+              >
+                <ArrowUpIcon />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  const lastMessage = thread?.messages[thread.messages.length - 1];
+
   return (
     <div
       className="creg-pane-thread"
@@ -207,32 +464,35 @@ export function CregThread<TAction, TExtra>({
     >
       {header}
 
-      <div className="creg-viewport" ref={viewportRef}>
-        <div className="creg-thread-inner">
-          {!thread || thread.messages.length === 0 ? (
-            <div className="creg-empty">
-              <div className="creg-mark" aria-hidden>
-                C
-              </div>
-              <h2>{brand}</h2>
-              <p>{subtitle}</p>
-              {starterPrompts.length > 0 && (
-                <div className="creg-starters">
-                  {starterPrompts.map((prompt) => (
-                    <button
-                      key={prompt}
-                      type="button"
-                      className="creg-starter"
-                      onClick={() => void submitDraft(prompt)}
-                    >
-                      {prompt}
-                    </button>
-                  ))}
-                </div>
-              )}
+      {isEmpty ? (
+        <div className="creg-stage">
+          <div className="creg-empty">
+            <div className="creg-mark">
+              <CregLogo size={40} weight="fill" />
             </div>
-          ) : (
-            <>
+            <h1 className="creg-title">{emptyTitle ?? `Ask ${brand}`}</h1>
+            <p className="creg-sub">{subtitle}</p>
+          </div>
+          {composerEl}
+          {normalizedStarters.length > 0 && (
+            <div className="creg-starters" aria-label="Suggested prompts">
+              {normalizedStarters.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  className="creg-starter"
+                  onClick={() => setDraft(item.prompt)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="creg-viewport" ref={viewportRef}>
+            <div className="creg-thread-inner">
               {thread.compaction && (
                 <details className="creg-reasoning">
                   <summary>Earlier conversation compacted</summary>
@@ -301,7 +561,7 @@ export function CregThread<TAction, TExtra>({
                               <div className="creg-attachments">
                                 {msg.files.map((f, i) => (
                                   <span key={i} className="creg-chip">
-                                    📎 {f.name}
+                                    {f.name}
                                   </span>
                                 ))}
                               </div>
@@ -456,198 +716,16 @@ export function CregThread<TAction, TExtra>({
                   </div>
                 );
               })}
-            </>
-          )}
-        </div>
-      </div>
 
-      <div className="creg-composer-dock">
-        <div className="creg-composer">
-          {matchingSlashes.length > 0 && (
-            <div className="creg-slash-menu" role="listbox">
-              {matchingSlashes.map((item, idx) => (
-                <button
-                  key={item.command}
-                  type="button"
-                  className={`creg-slash-item${idx === slashIndex ? " is-selected" : ""}`}
-                  onClick={() => {
-                    if (item.insertText !== undefined) setDraft(item.insertText);
-                    else void submitDraft(item.command);
-                  }}
-                >
-                  <strong>{item.label}</strong>
-                  <span style={{ color: "var(--chat-text-dim)", fontSize: 11.5 }}>
-                    {item.description}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-
-          {(images.length > 0 || files.length > 0) && (
-            <div className="creg-attachments">
-              {images.map((im, i) => (
-                <span key={`im-${i}`} className="creg-chip">
-                  🖼 {im.name}
-                  <button
-                    type="button"
-                    style={{ border: 0, background: "transparent", cursor: "pointer", color: "inherit" }}
-                    onClick={() => setImages((prev) => prev.filter((_, idx) => idx !== i))}
-                  >
-                    ×
-                  </button>
-                </span>
-              ))}
-              {files.map((f, i) => (
-                <span key={`f-${i}`} className="creg-chip">
-                  📎 {f.name}
-                  <button
-                    type="button"
-                    style={{ border: 0, background: "transparent", cursor: "pointer", color: "inherit" }}
-                    onClick={() => setFiles((prev) => prev.filter((_, idx) => idx !== i))}
-                  >
-                    ×
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
-
-          <textarea
-            value={draft}
-            placeholder={placeholder}
-            rows={1}
-            onChange={(e) => {
-              setDraft(e.target.value);
-              setSlashIndex(0);
-            }}
-            onPaste={(e) => {
-              if (e.clipboardData.files?.length) {
-                e.preventDefault();
-                void attachFiles(e.clipboardData.files);
-              }
-            }}
-            onKeyDown={(e) => {
-              if (matchingSlashes.length > 0) {
-                if (e.key === "ArrowDown") {
-                  e.preventDefault();
-                  setSlashIndex((i) => (i + 1) % matchingSlashes.length);
-                  return;
-                }
-                if (e.key === "ArrowUp") {
-                  e.preventDefault();
-                  setSlashIndex((i) => (i - 1 + matchingSlashes.length) % matchingSlashes.length);
-                  return;
-                }
-                if (e.key === "Tab") {
-                  e.preventDefault();
-                  const sel = matchingSlashes[slashIndex];
-                  if (sel) setDraft(sel.insertText ?? `${sel.command} `);
-                  return;
-                }
-              }
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                void submitDraft();
-              }
-            }}
-          />
-
-          <div className="creg-composer-bar">
-            <div className="creg-composer-left">
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                style={{ display: "none" }}
-                onChange={(e) => {
-                  if (e.target.files?.length) void attachFiles(e.target.files);
-                  e.target.value = "";
-                }}
-              />
-              <button
-                type="button"
-                className="creg-icon-btn"
-                title="Attach file or image"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                +
-              </button>
-
-              <ModelPickerPopover
-                models={state.models}
-                selectedModel={state.selectedModel}
-                thinkingLevel={state.thinkingLevel}
-                nitro={state.nitro}
-                favorites={state.favorites}
-                planName={state.account?.plan.name}
-                onSelectModel={(id) => store.setModel(id)}
-                onSetThinkingLevel={(lvl) => store.setThinkingLevel(lvl)}
-                onSetNitro={(n) => store.setNitro(n)}
-                onToggleFavorite={(id) => store.toggleFavoriteModel(id)}
-              />
-
-              {ctxUsed > 0 && (
-                <button
-                  type="button"
-                  className="creg-chip"
-                  title="Context usage (click to compact)"
-                  style={{ cursor: "pointer", color: "var(--chat-text-dim)" }}
-                  onClick={() => thread && void store.compactThread(thread.id)}
-                >
-                  {Math.round((ctxUsed / ctxLimit) * 100)}% ctx
-                </button>
-              )}
-            </div>
-
-            <div className="creg-composer-right">
-              {dictationSupported && !draft && (
-                <>
-                  <button
-                    type="button"
-                    className="creg-icon-btn"
-                    title={dictationMode === "dictate" ? "Stop dictation" : "Dictate"}
-                    onClick={() => toggleDictation("dictate")}
-                    style={
-                      dictationMode === "dictate" ? { color: "var(--chat-accent)" } : undefined
-                    }
-                  >
-                    🎙
-                  </button>
-                  <button
-                    type="button"
-                    className="creg-icon-btn"
-                    title={dictationMode === "talk" ? "Stop voice chat" : "Talk (auto-send)"}
-                    onClick={() => toggleDictation("talk")}
-                    style={dictationMode === "talk" ? { color: "var(--chat-accent)" } : undefined}
-                  >
-                    〜
-                  </button>
-                </>
-              )}
-
-              {isRunning ? (
-                <button
-                  type="button"
-                  className="creg-btn creg-btn--danger"
-                  onClick={() => store.stop(thread?.id)}
-                >
-                  Stop
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="creg-btn creg-btn--primary"
-                  disabled={!draft.trim() && images.length === 0 && files.length === 0}
-                  onClick={() => void submitDraft()}
-                >
-                  Send
-                </button>
+              {lastMessage?.role === "assistant" && !isRunning && (
+                <p className="creg-disclaimer">{brand} is AI and can make mistakes.</p>
               )}
             </div>
           </div>
-        </div>
-      </div>
+
+          <div className="creg-composer-dock">{composerEl}</div>
+        </>
+      )}
     </div>
   );
 }

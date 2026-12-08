@@ -56,9 +56,12 @@ export function ModelPickerPopover({
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
       >
-        <span>{current?.name ?? selectedModel}</span>
+        <span style={{ color: "var(--chat-text)", fontWeight: 500 }}>
+          {current?.name ?? selectedModel}
+        </span>
+        <span style={{ opacity: 0.65, textTransform: "capitalize" }}>{thinkingLevel}</span>
         {nitro && <span style={{ opacity: 0.75 }}>⚡</span>}
-        <span aria-hidden>▾</span>
+        <span aria-hidden style={{ opacity: 0.65 }}>⌄</span>
       </button>
 
       {open && (

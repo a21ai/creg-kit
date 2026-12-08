@@ -12,6 +12,16 @@ function bucketLabel(updatedMs: number, now: number): string {
   return "Older";
 }
 
+function shortAge(updatedMs: number, now: number): string {
+  const diff = Math.max(0, now - updatedMs);
+  const mins = Math.floor(diff / 60_000);
+  if (mins < 60) return mins <= 1 ? "now" : `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h`;
+  const days = Math.floor(hrs / 24);
+  return `${days}d`;
+}
+
 export function ThreadList<TAction, TExtra>({
   brand = "Creg",
   threads,
@@ -36,6 +46,7 @@ export function ThreadList<TAction, TExtra>({
   const [query, setQuery] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
+  const now = Date.now();
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -46,7 +57,6 @@ export function ThreadList<TAction, TExtra>({
             t.messages.some((m) => m.content.toLowerCase().includes(q)),
         )
       : threads;
-    const now = Date.now();
     const byBucket = new Map<string, ThreadDoc<TAction, TExtra>[]>();
     for (const t of filtered) {
       const b = bucketLabel(t.updatedMs, now);
@@ -57,27 +67,31 @@ export function ThreadList<TAction, TExtra>({
     return ["Today", "Yesterday", "Previous 7 days", "Older"]
       .map((label) => ({ label, items: byBucket.get(label) ?? [] }))
       .filter((g) => g.items.length > 0);
-  }, [threads, query]);
+  }, [threads, query, now]);
 
   return (
     <div className="creg-list">
       <div className="creg-list-head">
         <span className="creg-list-brand">{brand}</span>
         <button type="button" className="creg-btn" onClick={onNewChat}>
-          + New
+          + New chat
         </button>
       </div>
       <div className="creg-search">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" style={{ flexShrink: 0, opacity: 0.7 }}>
+          <circle cx="11" cy="11" r="8" />
+          <path d="m21 21-4.3-4.3" />
+        </svg>
         <input
           type="search"
-          placeholder="Search chats…"
+          placeholder="Search chats..."
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
       </div>
       <div className="creg-rows-scroll">
         {groups.length === 0 ? (
-          <div style={{ padding: "16px 10px", color: "var(--chat-text-dim)", fontSize: 12 }}>
+          <div style={{ padding: "14px 10px", color: "var(--chat-text-dim)", fontSize: 12, opacity: 0.72 }}>
             {query ? "No matching chats." : "No chats yet."}
           </div>
         ) : (
@@ -129,6 +143,17 @@ export function ThreadList<TAction, TExtra>({
                           >
                             {running && <span className="creg-row-live" />}
                             <span className="creg-row-title">{t.title}</span>
+                            <span
+                              style={{
+                                marginLeft: "auto",
+                                flex: "none",
+                                fontSize: 11,
+                                color: "var(--chat-text-dim)",
+                                opacity: 0.65,
+                              }}
+                            >
+                              {shortAge(t.updatedMs, now)}
+                            </span>
                           </button>
                           <div className="creg-row-actions">
                             <button
@@ -162,7 +187,12 @@ export function ThreadList<TAction, TExtra>({
         )}
       </div>
       {footer && (
-        <div style={{ borderTop: "1px solid var(--chat-border)", padding: "8px 10px" }}>
+        <div
+          style={{
+            borderTop: "1px solid color-mix(in srgb, var(--chat-border) 65%, transparent)",
+            padding: "6px 8px",
+          }}
+        >
           {footer}
         </div>
       )}
