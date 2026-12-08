@@ -662,10 +662,19 @@ export function CregThread<TAction, TExtra>({
                 }
 
                 const msgRunning = msg.status === "running";
+                const prevUserPrompt = [...thread.messages.slice(0, thread.messages.indexOf(msg))]
+                  .reverse()
+                  .find((m) => m.role === "user")?.content;
                 return (
                   <div key={msg.id} className="creg-msg creg-msg--assistant">
                     {msg.toolCalls && msg.toolCalls.length > 0 && (
-                      <ToolCallPills calls={msg.toolCalls} />
+                      <ToolCallPills
+                        calls={msg.toolCalls}
+                        prompt={prevUserPrompt}
+                        model={msg.model}
+                        requestId={msg.requestId}
+                        error={msg.error}
+                      />
                     )}
 
                     {msg.reasoning && (

@@ -14,6 +14,9 @@ export interface ToolCallRecord {
   name: string;
   summary: string;
   detail?: string;
+  args?: Record<string, unknown>;
+  resultPreview?: string;
+  error?: string;
   status: "running" | "done" | "error";
   startedMs: number;
   durationMs?: number;

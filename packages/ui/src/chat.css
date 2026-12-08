@@ -441,11 +441,16 @@
   background: color-mix(in srgb, var(--chat-card) 55%, transparent);
   overflow: hidden;
 }
+.creg-worklog-bar {
+  display: flex;
+  align-items: center;
+}
 .creg-worklog-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   padding: 7px 10px;
   border: 0;
   background: transparent;
@@ -460,34 +465,91 @@
   background: var(--chat-hover);
   color: var(--chat-text);
 }
+.creg-worklog-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.creg-worklog-copy {
+  flex-shrink: 0;
+  margin-right: 6px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--chat-border) 85%, transparent);
+  background: transparent;
+  color: var(--chat-text-dim);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.creg-worklog-copy:hover {
+  background: var(--chat-hover);
+  color: var(--chat-text);
+  border-color: color-mix(in srgb, var(--chat-accent) 55%, var(--chat-border));
+}
 .creg-worklog-count {
   margin-left: auto;
+  flex-shrink: 0;
   padding: 1px 7px;
   border-radius: 999px;
   background: var(--chat-card);
   border: 1px solid var(--chat-border);
   font-size: 11px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .creg-worklog-list {
   display: flex;
   flex-direction: column;
   border-top: 1px solid color-mix(in srgb, var(--chat-border) 70%, transparent);
-  padding: 6px 10px;
-  gap: 5px;
+  padding: 6px 8px;
+  gap: 2px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.creg-worklog-group {
+  display: flex;
+  flex-direction: column;
 }
 .creg-worklog-item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  font: inherit;
   font-size: 12px;
+  text-align: left;
   color: var(--chat-text-dim);
+}
+.creg-worklog-item:hover {
+  background: color-mix(in srgb, var(--chat-hover) 70%, transparent);
+  color: var(--chat-text);
 }
 .creg-worklog-item[data-status="running"] {
   color: var(--chat-text);
 }
 .creg-worklog-item[data-status="error"] {
   color: var(--chat-danger);
+}
+.creg-worklog-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.creg-worklog-mult {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--chat-accent) 18%, transparent);
+  color: var(--chat-accent);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 .creg-worklog-detail {
   overflow: hidden;
@@ -499,9 +561,60 @@
 }
 .creg-worklog-ms {
   margin-left: auto;
+  flex-shrink: 0;
   font-family: var(--chat-mono);
   font-size: 11px;
   opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+.creg-worklog-inspect {
+  margin: 2px 0 6px 20px;
+  padding: 6px 8px;
+  border-left: 2px solid color-mix(in srgb, var(--chat-accent) 45%, var(--chat-border));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.creg-worklog-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.creg-worklog-sub-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--chat-text);
+}
+.creg-worklog-sub-head code {
+  font-family: var(--chat-mono);
+  font-size: 11px;
+  color: var(--chat-accent);
+}
+.creg-worklog-meta {
+  font-family: var(--chat-mono);
+  font-size: 10.5px;
+  color: var(--chat-text-dim);
+}
+.creg-worklog-pre {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--chat-bg) 75%, var(--chat-surface));
+  border: 1px solid color-mix(in srgb, var(--chat-border) 75%, transparent);
+  color: var(--chat-text-dim);
+  font-family: var(--chat-mono);
+  font-size: 10.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 120px;
+  overflow-y: auto;
+}
+.creg-worklog-pre--err {
+  color: var(--chat-danger);
+  border-color: color-mix(in srgb, var(--chat-danger) 40%, transparent);
 }
 
 /* Reasoning Block */
