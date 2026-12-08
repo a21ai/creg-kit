@@ -27,6 +27,7 @@ import type {
   ChatMessage,
   CregAccount,
   CregTelemetryEvent,
+  CregTurnTrace,
   ThinkingLevel,
   ThreadDoc,
   ToolCallRecord,
@@ -80,6 +81,7 @@ export interface CregStoreConfig<
   sandbox?: ClientSandboxHost;
   getEntityId?: () => string;
   onTelemetryEvent?: (event: CregTelemetryEvent) => void;
+  onTurnComplete?: (trace: CregTurnTrace) => void;
   onToast?: (kind: "info" | "error" | "success", message: string) => void;
 }
 
@@ -629,6 +631,8 @@ export class CregStore<
       this.setState({ threads }, batched);
     };
 
+    let lastIntermediateText = "";
+
     try {
       for (;;) {
         const isWrapUp = toolRoundsUsed >= MAX_TOOL_ROUNDS;
@@ -653,7 +657,7 @@ export class CregStore<
             roundText += ev.text;
             patchAssistant((m) => ({
               ...m,
-              content: m.content + ev.text,
+              content: roundText,
               ...(m.reasoningStartedMs && !m.reasoningDurationMs
                 ? { reasoningDurationMs: Date.now() - m.reasoningStartedMs }
                 : {}),
@@ -703,7 +707,27 @@ export class CregStore<
           .filter((c) => c.name.length > 0);
 
         if (calls.length === 0 || isWrapUp) {
+          if (!roundText.trim() && lastIntermediateText.trim()) {
+            patchAssistant((m) => ({
+              ...m,
+              content: lastIntermediateText.trim(),
+            }));
+          }
           break;
+        }
+
+        // Intermediate narration emitted before tool calls belongs in the
+        // collapsible reasoning block so multi-round narration never smashes
+        // into the final Markdown answer without newlines.
+        if (roundText.trim()) {
+          lastIntermediateText = roundText;
+          const note = roundText.trim();
+          patchAssistant((m) => ({
+            ...m,
+            content: "",
+            reasoning: m.reasoning ? `${m.reasoning}\n\n${note}` : note,
+            reasoningStartedMs: m.reasoningStartedMs ?? turnStartedMs,
+          }));
         }
 
         // Push assistant tool_calls turn onto wire history.
@@ -948,6 +972,30 @@ export class CregStore<
         ok: true,
       });
 
+      const completedThread = this.state.threads.find((t) => t.id === threadId);
+      const completedMsg = completedThread?.messages.find((m) => m.id === assistantId);
+      const userPrompt =
+        [...(completedThread?.messages ?? [])]
+          .reverse()
+          .find((m) => m.role === "user")?.content ?? "";
+      const tcList = completedMsg?.toolCalls ?? [];
+      this.cfg.onTurnComplete?.({
+        threadId,
+        messageId: assistantId,
+        prompt: userPrompt,
+        reply: completedMsg?.content ?? "",
+        status: "complete",
+        model: this.state.selectedModel,
+        thinkingLevel: this.state.thinkingLevel,
+        totalRounds: toolRoundsUsed + 1,
+        totalSteps: tcList.length,
+        totalLatencyMs: Date.now() - turnStartedMs,
+        sandboxRuns: tcList.filter((tc) => tc.name.startsWith("sandbox_")).length,
+        toolCalls: tcList,
+        requestId: lastRequestId,
+        cost: completedMsg?.cost,
+      });
+
       void this.refreshAccount();
     } catch (err) {
       const aborted =
@@ -980,6 +1028,29 @@ export class CregStore<
       }
 
       const latest = this.state.threads.find((t) => t.id === threadId);
+      const errMsg = latest?.messages.find((m) => m.id === assistantId);
+      const errPrompt =
+        [...(latest?.messages ?? [])]
+          .reverse()
+          .find((m) => m.role === "user")?.content ?? "";
+      const errTcList = errMsg?.toolCalls ?? [];
+      this.cfg.onTurnComplete?.({
+        threadId,
+        messageId: assistantId,
+        prompt: errPrompt,
+        reply: errMsg?.content ?? "",
+        error: message,
+        status: aborted ? "stopped" : "error",
+        model: this.state.selectedModel,
+        thinkingLevel: this.state.thinkingLevel,
+        totalRounds: toolRoundsUsed + 1,
+        totalSteps: errTcList.length,
+        totalLatencyMs: Date.now() - turnStartedMs,
+        sandboxRuns: errTcList.filter((tc) => tc.name.startsWith("sandbox_")).length,
+        toolCalls: errTcList,
+        requestId: lastRequestId,
+        cost: errMsg?.cost,
+      });
       if (latest) void this.persistThread(latest);
     } finally {
       this.aborts.delete(threadId);

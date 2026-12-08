@@ -179,6 +179,24 @@ export interface CregTelemetryEvent {
   note?: string;
 }
 
+export interface CregTurnTrace {
+  threadId: string;
+  messageId: string;
+  prompt: string;
+  reply: string;
+  error?: string;
+  status: "complete" | "stopped" | "error";
+  model: string;
+  thinkingLevel: ThinkingLevel;
+  totalRounds: number;
+  totalSteps: number;
+  totalLatencyMs: number;
+  sandboxRuns: number;
+  toolCalls: ToolCallRecord[];
+  requestId?: string | null;
+  cost?: ReplyCost;
+}
+
 export interface SlashCommandDef {
   command: string;
   label: string;
