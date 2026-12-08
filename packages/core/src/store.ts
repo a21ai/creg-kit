@@ -637,6 +637,13 @@ export class CregStore<
       for (;;) {
         const isWrapUp = toolRoundsUsed >= MAX_TOOL_ROUNDS;
         const activeTools = isWrapUp ? [] : this.collectActiveTools(unlockedPacks);
+        if (isWrapUp) {
+          wireMessages.push({
+            role: "user",
+            content:
+              "[System note: tool round budget reached — do not attempt any more tool calls. Write your final answer now in clear plain Markdown using the data already gathered.]",
+          });
+        }
 
         let roundText = "";
         let roundReasoning = "";
