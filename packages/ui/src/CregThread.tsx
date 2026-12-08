@@ -1,0 +1,696 @@
+import React, {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentType,
+  type ReactNode,
+} from "react";
+import {
+  DictationController,
+  isDictationSupported,
+  type AttachedFile,
+  type AttachedImage,
+  type ChatMessage,
+  type CregStore,
+  type DictationMode,
+  type SlashCommandDef,
+} from "../../core/src/index";
+import { CregMarkdown, type MarkdownLinkProps } from "./Markdown";
+import { ModelPickerPopover } from "./ModelPickerPopover";
+import { ReasoningBlock } from "./Reasoning";
+import { ThreadList } from "./ThreadList";
+import { ToolCallPills } from "./ToolCallPills";
+
+export interface CregThreadProps<TAction, TExtra> {
+  store: CregStore<TAction, TExtra>;
+  brand?: string;
+  subtitle?: string;
+  placeholder?: string;
+  starterPrompts?: string[];
+  slashCommands?: SlashCommandDef[];
+  header?: ReactNode;
+  LinkComponent?: ComponentType<MarkdownLinkProps>;
+  renderEntityText?: (text: string) => ReactNode;
+  onExternalLink?: (href: string) => void;
+  renderActionCard?: (action: TAction, ctx: { threadId: string; messageId: string }) => ReactNode;
+  renderMessageExtras?: (extras: TExtra, ctx: { threadId: string; messageId: string }) => ReactNode;
+  compact?: boolean;
+}
+
+const MAX_IMAGES = 4;
+const MAX_FILES = 6;
+const MAX_FILE_BYTES = 120 * 1024;
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+export function useCregStore<TAction, TExtra>(store: CregStore<TAction, TExtra>) {
+  return useSyncExternalStore(store.subscribe, store.getState, store.getState);
+}
+
+export function CregThread<TAction, TExtra>({
+  store,
+  brand = "Creg",
+  subtitle = "Bitter-Lesson Ordinals, UTXOs & Market Copilot",
+  placeholder = "Ask Creg about your wallet, UTXOs, collections, floor sweeps…",
+  starterPrompts = [],
+  slashCommands = [],
+  header,
+  LinkComponent,
+  renderEntityText,
+  onExternalLink,
+  renderActionCard,
+  renderMessageExtras,
+}: CregThreadProps<TAction, TExtra>) {
+  const state = useCregStore(store);
+  const thread = useMemo(
+    () => state.threads.find((t) => t.id === state.activeThreadId) ?? null,
+    [state.threads, state.activeThreadId],
+  );
+  const isRunning = Boolean(thread && state.runningThreadIds[thread.id]);
+
+  const [draft, setDraft] = useState("");
+  const [images, setImages] = useState<AttachedImage[]>([]);
+  const [files, setFiles] = useState<AttachedFile[]>([]);
+  const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState("");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [dictationMode, setDictationMode] = useState<DictationMode>("idle");
+  const [slashIndex, setSlashIndex] = useState(0);
+
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dictationRef = useRef<DictationController | null>(null);
+  const dictationSupported = useMemo(() => isDictationSupported(), []);
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 180;
+    if (nearBottom || isRunning) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [thread?.messages.length, thread?.messages[thread.messages.length - 1]?.content, isRunning]);
+
+  useEffect(() => {
+    return () => {
+      dictationRef.current?.stop();
+    };
+  }, []);
+
+  const allSlashCommands = useMemo<SlashCommandDef[]>(
+    () => [
+      {
+        command: "/compact",
+        label: "/compact",
+        description: "Summarize older turns to free context",
+      },
+      ...slashCommands,
+    ],
+    [slashCommands],
+  );
+
+  const matchingSlashes = useMemo(() => {
+    if (!draft.startsWith("/")) return [];
+    const q = draft.toLowerCase();
+    return allSlashCommands.filter((c) => c.command.toLowerCase().startsWith(q));
+  }, [draft, allSlashCommands]);
+
+  const attachFiles = async (fileList: FileList | File[]) => {
+    const arr = Array.from(fileList);
+    for (const f of arr) {
+      if (f.type.startsWith("image/")) {
+        if (images.length >= MAX_IMAGES) continue;
+        const dataUrl = await readFileAsDataUrl(f);
+        setImages((prev) => [...prev.slice(0, MAX_IMAGES - 1), { name: f.name, mimeType: f.type, dataUrl }]);
+      } else {
+        if (files.length >= MAX_FILES) continue;
+        const slice = f.slice(0, MAX_FILE_BYTES);
+        const text = await slice.text();
+        setFiles((prev) => [
+          ...prev.slice(0, MAX_FILES - 1),
+          { name: f.name, mimeType: f.type || "text/plain", size: f.size, text },
+        ]);
+      }
+    }
+  };
+
+  const submitDraft = async (overrideText?: string) => {
+    const content = (overrideText ?? draft).trim();
+    if (!content && images.length === 0 && files.length === 0) return;
+
+    // Check custom slash command handler
+    if (content.startsWith("/")) {
+      const [cmd, ...rest] = content.split(" ");
+      const found = allSlashCommands.find((c) => c.command === cmd);
+      if (found?.run) {
+        setDraft("");
+        found.run(rest.join(" "));
+        return;
+      }
+    }
+
+    const sendImages = images;
+    const sendFiles = files;
+    setDraft("");
+    setImages([]);
+    setFiles([]);
+    await store.send(content, {
+      threadId: thread?.id,
+      images: sendImages.length ? sendImages : undefined,
+      files: sendFiles.length ? sendFiles : undefined,
+    });
+  };
+
+  const toggleDictation = (mode: "dictate" | "talk") => {
+    if (!dictationRef.current) dictationRef.current = new DictationController();
+    if (dictationMode === mode) {
+      dictationRef.current.stop(setDictationMode);
+      return;
+    }
+    dictationRef.current.start(mode, {
+      onTranscript: (text) => setDraft(text),
+      onAutoSend: (text) => {
+        void submitDraft(text);
+      },
+      onStateChange: setDictationMode,
+    });
+  };
+
+  const readAloud = (text: string) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const utt = new SpeechSynthesisUtterance(text.replace(/[#`*]/g, ""));
+    window.speechSynthesis.speak(utt);
+  };
+
+  const currentModel = state.models.find((m) => m.id === state.selectedModel);
+  const ctxLimit = currentModel?.contextLength ?? 128_000;
+  const ctxUsed = thread?.lastPromptTokens ?? 0;
+
+  return (
+    <div
+      className="creg-pane-thread"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        if (e.dataTransfer.files?.length) void attachFiles(e.dataTransfer.files);
+      }}
+    >
+      {header}
+
+      <div className="creg-viewport" ref={viewportRef}>
+        <div className="creg-thread-inner">
+          {!thread || thread.messages.length === 0 ? (
+            <div className="creg-empty">
+              <div className="creg-mark" aria-hidden>
+                C
+              </div>
+              <h2>{brand}</h2>
+              <p>{subtitle}</p>
+              {starterPrompts.length > 0 && (
+                <div className="creg-starters">
+                  {starterPrompts.map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      className="creg-starter"
+                      onClick={() => void submitDraft(prompt)}
+                    >
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              {thread.compaction && (
+                <details className="creg-reasoning">
+                  <summary>Earlier conversation compacted</summary>
+                  <div className="creg-reasoning-body">{thread.compaction.summary}</div>
+                </details>
+              )}
+
+              {thread.messages.map((msg: ChatMessage<TAction, TExtra>) => {
+                if (msg.role === "user") {
+                  const isEditing = editingMsgId === msg.id;
+                  return (
+                    <div key={msg.id} className="creg-msg creg-msg--user">
+                      {isEditing ? (
+                        <div style={{ width: "100%", maxWidth: 560 }}>
+                          <textarea
+                            value={editingText}
+                            onChange={(e) => setEditingText(e.target.value)}
+                            rows={3}
+                            style={{
+                              width: "100%",
+                              padding: 10,
+                              borderRadius: 10,
+                              border: "1px solid var(--chat-accent)",
+                              background: "var(--chat-surface)",
+                              color: "var(--chat-text)",
+                              font: "inherit",
+                            }}
+                          />
+                          <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", marginTop: 6 }}>
+                            <button
+                              type="button"
+                              className="creg-btn"
+                              onClick={() => setEditingMsgId(null)}
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              className="creg-btn creg-btn--primary"
+                              onClick={() => {
+                                const text = editingText;
+                                setEditingMsgId(null);
+                                void store.editAndFork(thread.id, msg.id, text);
+                              }}
+                            >
+                              Save &amp; Run
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="creg-msg-bubble">
+                            {msg.images && msg.images.length > 0 && (
+                              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
+                                {msg.images.map((im, i) => (
+                                  <img
+                                    key={i}
+                                    src={im.dataUrl}
+                                    alt={im.name}
+                                    style={{ maxHeight: 120, borderRadius: 8 }}
+                                  />
+                                ))}
+                              </div>
+                            )}
+                            {msg.files && msg.files.length > 0 && (
+                              <div className="creg-attachments">
+                                {msg.files.map((f, i) => (
+                                  <span key={i} className="creg-chip">
+                                    📎 {f.name}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            {renderEntityText ? renderEntityText(msg.content) : msg.content}
+                          </div>
+                          <div className="creg-msg-foot">
+                            <button
+                              type="button"
+                              className="creg-icon-btn"
+                              title="Edit & fork"
+                              onClick={() => {
+                                setEditingMsgId(msg.id);
+                                setEditingText(msg.content);
+                              }}
+                            >
+                              ✎
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                }
+
+                const msgRunning = msg.status === "running";
+                return (
+                  <div key={msg.id} className="creg-msg creg-msg--assistant">
+                    {msg.toolCalls && msg.toolCalls.length > 0 && (
+                      <ToolCallPills calls={msg.toolCalls} />
+                    )}
+
+                    {msg.reasoning && (
+                      <ReasoningBlock
+                        text={msg.reasoning}
+                        active={msgRunning && !msg.content}
+                        durationMs={msg.reasoningDurationMs}
+                      />
+                    )}
+
+                    {msg.content ? (
+                      <CregMarkdown
+                        content={msg.content}
+                        LinkComponent={LinkComponent}
+                        renderEntityText={renderEntityText}
+                        onExternalLink={onExternalLink}
+                      />
+                    ) : msgRunning ? (
+                      <div className="creg-shimmer" style={{ fontSize: 13 }}>
+                        Creg is thinking…
+                      </div>
+                    ) : null}
+
+                    {msg.extras && renderMessageExtras && (
+                      <div>
+                        {renderMessageExtras(msg.extras, {
+                          threadId: thread.id,
+                          messageId: msg.id,
+                        })}
+                      </div>
+                    )}
+
+                    {msg.actions && msg.actions.length > 0 && renderActionCard && (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                        {msg.actions.map((act, idx) => (
+                          <React.Fragment key={idx}>
+                            {renderActionCard(act, { threadId: thread.id, messageId: msg.id })}
+                          </React.Fragment>
+                        ))}
+                      </div>
+                    )}
+
+                    {msg.citations && msg.citations.length > 0 && (
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                        {msg.citations.map((c, i) => (
+                          <a
+                            key={i}
+                            href={c.url}
+                            target="_blank"
+                            rel="noopener noreferrer nofollow"
+                            className="creg-chip"
+                            style={{ textDecoration: "none", color: "var(--chat-text)" }}
+                          >
+                            ↗ {c.title || new URL(c.url).hostname}
+                          </a>
+                        ))}
+                      </div>
+                    )}
+
+                    {msg.error && <div className="creg-msg-error">{msg.error}</div>}
+                    {msg.status === "stopped" && (
+                      <div style={{ fontSize: 12, color: "var(--chat-text-dim)" }}>Stopped.</div>
+                    )}
+
+                    {!msgRunning && (
+                      <div className="creg-msg-foot">
+                        <button
+                          type="button"
+                          className="creg-icon-btn"
+                          title="Copy reply"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(msg.content);
+                              setCopiedId(msg.id);
+                              setTimeout(() => setCopiedId(null), 1500);
+                            } catch {
+                              // ignore
+                            }
+                          }}
+                        >
+                          {copiedId === msg.id ? "✓" : "⧉"}
+                        </button>
+                        <button
+                          type="button"
+                          className="creg-icon-btn"
+                          title="Regenerate"
+                          onClick={() => void store.regenerate(thread.id, msg.id)}
+                        >
+                          ↻
+                        </button>
+                        <button
+                          type="button"
+                          className="creg-icon-btn"
+                          title="Read aloud"
+                          onClick={() => readAloud(msg.content)}
+                        >
+                          🔊
+                        </button>
+                        <button
+                          type="button"
+                          className="creg-icon-btn"
+                          title="Helpful"
+                          onClick={() => store.reportFeedback(thread.id, true)}
+                        >
+                          👍
+                        </button>
+                        <button
+                          type="button"
+                          className="creg-icon-btn"
+                          title="Report data issue"
+                          onClick={() => store.reportFeedback(thread.id, false)}
+                        >
+                          👎
+                        </button>
+                        {msg.cost && (msg.cost.promptTokens > 0 || msg.cost.completionTokens > 0) && (
+                          <span style={{ marginLeft: "auto" }}>
+                            {(msg.cost.promptTokens + msg.cost.completionTokens).toLocaleString()} tok
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="creg-composer-dock">
+        <div className="creg-composer">
+          {matchingSlashes.length > 0 && (
+            <div className="creg-slash-menu" role="listbox">
+              {matchingSlashes.map((item, idx) => (
+                <button
+                  key={item.command}
+                  type="button"
+                  className={`creg-slash-item${idx === slashIndex ? " is-selected" : ""}`}
+                  onClick={() => {
+                    if (item.insertText !== undefined) setDraft(item.insertText);
+                    else void submitDraft(item.command);
+                  }}
+                >
+                  <strong>{item.label}</strong>
+                  <span style={{ color: "var(--chat-text-dim)", fontSize: 11.5 }}>
+                    {item.description}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {(images.length > 0 || files.length > 0) && (
+            <div className="creg-attachments">
+              {images.map((im, i) => (
+                <span key={`im-${i}`} className="creg-chip">
+                  🖼 {im.name}
+                  <button
+                    type="button"
+                    style={{ border: 0, background: "transparent", cursor: "pointer", color: "inherit" }}
+                    onClick={() => setImages((prev) => prev.filter((_, idx) => idx !== i))}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+              {files.map((f, i) => (
+                <span key={`f-${i}`} className="creg-chip">
+                  📎 {f.name}
+                  <button
+                    type="button"
+                    style={{ border: 0, background: "transparent", cursor: "pointer", color: "inherit" }}
+                    onClick={() => setFiles((prev) => prev.filter((_, idx) => idx !== i))}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          <textarea
+            value={draft}
+            placeholder={placeholder}
+            rows={1}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              setSlashIndex(0);
+            }}
+            onPaste={(e) => {
+              if (e.clipboardData.files?.length) {
+                e.preventDefault();
+                void attachFiles(e.clipboardData.files);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (matchingSlashes.length > 0) {
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setSlashIndex((i) => (i + 1) % matchingSlashes.length);
+                  return;
+                }
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setSlashIndex((i) => (i - 1 + matchingSlashes.length) % matchingSlashes.length);
+                  return;
+                }
+                if (e.key === "Tab") {
+                  e.preventDefault();
+                  const sel = matchingSlashes[slashIndex];
+                  if (sel) setDraft(sel.insertText ?? `${sel.command} `);
+                  return;
+                }
+              }
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                void submitDraft();
+              }
+            }}
+          />
+
+          <div className="creg-composer-bar">
+            <div className="creg-composer-left">
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  if (e.target.files?.length) void attachFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                className="creg-icon-btn"
+                title="Attach file or image"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                +
+              </button>
+
+              <ModelPickerPopover
+                models={state.models}
+                selectedModel={state.selectedModel}
+                thinkingLevel={state.thinkingLevel}
+                nitro={state.nitro}
+                favorites={state.favorites}
+                planName={state.account?.plan.name}
+                onSelectModel={(id) => store.setModel(id)}
+                onSetThinkingLevel={(lvl) => store.setThinkingLevel(lvl)}
+                onSetNitro={(n) => store.setNitro(n)}
+                onToggleFavorite={(id) => store.toggleFavoriteModel(id)}
+              />
+
+              {ctxUsed > 0 && (
+                <button
+                  type="button"
+                  className="creg-chip"
+                  title="Context usage (click to compact)"
+                  style={{ cursor: "pointer", color: "var(--chat-text-dim)" }}
+                  onClick={() => thread && void store.compactThread(thread.id)}
+                >
+                  {Math.round((ctxUsed / ctxLimit) * 100)}% ctx
+                </button>
+              )}
+            </div>
+
+            <div className="creg-composer-right">
+              {dictationSupported && !draft && (
+                <>
+                  <button
+                    type="button"
+                    className="creg-icon-btn"
+                    title={dictationMode === "dictate" ? "Stop dictation" : "Dictate"}
+                    onClick={() => toggleDictation("dictate")}
+                    style={
+                      dictationMode === "dictate" ? { color: "var(--chat-accent)" } : undefined
+                    }
+                  >
+                    🎙
+                  </button>
+                  <button
+                    type="button"
+                    className="creg-icon-btn"
+                    title={dictationMode === "talk" ? "Stop voice chat" : "Talk (auto-send)"}
+                    onClick={() => toggleDictation("talk")}
+                    style={dictationMode === "talk" ? { color: "var(--chat-accent)" } : undefined}
+                  >
+                    〜
+                  </button>
+                </>
+              )}
+
+              {isRunning ? (
+                <button
+                  type="button"
+                  className="creg-btn creg-btn--danger"
+                  onClick={() => store.stop(thread?.id)}
+                >
+                  Stop
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="creg-btn creg-btn--primary"
+                  disabled={!draft.trim() && images.length === 0 && files.length === 0}
+                  onClick={() => void submitDraft()}
+                >
+                  Send
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function CregWorkspace<TAction, TExtra>({
+  store,
+  sidebarFooter,
+  showSidebar = true,
+  ...threadProps
+}: CregThreadProps<TAction, TExtra> & {
+  sidebarFooter?: ReactNode;
+  showSidebar?: boolean;
+}) {
+  const state = useCregStore(store);
+  const [mobileListOpen, setMobileListOpen] = useState(false);
+
+  return (
+    <div
+      className={`creg-shell${showSidebar ? " has-sidebar" : ""}`}
+      data-list={mobileListOpen ? "1" : "0"}
+    >
+      {showSidebar && (
+        <aside className="creg-pane-list">
+          <ThreadList
+            brand={threadProps.brand}
+            threads={state.threads}
+            activeThreadId={state.activeThreadId}
+            runningThreadIds={state.runningThreadIds}
+            onNewChat={() => {
+              store.createThread();
+              setMobileListOpen(false);
+            }}
+            onSelectThread={(id) => {
+              store.selectThread(id);
+              setMobileListOpen(false);
+            }}
+            onRenameThread={(id, title) => void store.renameThread(id, title)}
+            onDeleteThread={(id) => void store.deleteThread(id)}
+            footer={sidebarFooter}
+          />
+        </aside>
+      )}
+      <CregThread store={store} {...threadProps} />
+    </div>
+  );
+}

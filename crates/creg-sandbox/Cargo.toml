@@ -1,0 +1,15 @@
+[package]
+name = "creg-sandbox"
+description = "Shared Creg virtual workspace & optional QuickJS compute sandbox (embeds canonical engine.js)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+quickjs = ["dep:rquickjs"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rquickjs = { version = "0.9", optional = true }

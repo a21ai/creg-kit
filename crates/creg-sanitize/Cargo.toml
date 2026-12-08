@@ -1,0 +1,9 @@
+[package]
+name = "creg-sanitize"
+description = "Deterministic secret, seed-phrase, private-key, and tool-markup sanitizer shared by Creg runtimes (Twetch, Ordinals Wallet, etc.)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bip39 = "2.1"

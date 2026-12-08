@@ -1,0 +1,25 @@
+{
+  "name": "@a21/creg-kit",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    "./sandbox": "./packages/sandbox/src/index.ts",
+    "./sandbox/engine.js": "./packages/sandbox/engine.js",
+    "./core": "./packages/core/src/index.ts",
+    "./ui": "./packages/ui/src/index.ts",
+    "./ui/chat.css": "./packages/ui/src/chat.css"
+  },
+  "peerDependencies": {
+    "react": "^18.0.0 || ^19.0.0",
+    "react-dom": "^18.0.0 || ^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": { "optional": true },
+    "react-dom": { "optional": true }
+  },
+  "scripts": {
+    "sync:sandbox": "node scripts/sync-sandbox-source.mjs",
+    "test:rust": "cargo test"
+  }
+}
