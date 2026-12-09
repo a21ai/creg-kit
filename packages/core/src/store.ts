@@ -77,6 +77,7 @@ export interface CregStoreConfig<
   client: CregGatewayClient;
   tools: CregToolRuntime<TAction, TExtra>;
   defaultModel?: string;
+  defaultThinkingLevel?: ThinkingLevel;
   fallbackModels?: AiModel[];
   sandbox?: ClientSandboxHost;
   getEntityId?: () => string;
@@ -179,7 +180,7 @@ export class CregStore<
       runningThreadIds: {},
       models: initialModels,
       selectedModel: defaultModel,
-      thinkingLevel: "medium",
+      thinkingLevel: cfg.defaultThinkingLevel ?? "medium",
       nitro: false,
       favorites: [defaultModel],
       account: null,
